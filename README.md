@@ -44,6 +44,7 @@ npm run dev --workspace client
 
 For a React production build: `npm run build`. For test runs: `npm test`.
 Implementation screenshots and current verification evidence are documented in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
+The complete Swagger route catalog and per-operation test screenshots are in [docs/SWAGGER_ENDPOINTS.md](docs/SWAGGER_ENDPOINTS.md).
 
 ## Deploy to Vercel
 

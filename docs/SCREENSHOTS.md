@@ -49,3 +49,5 @@ Captured from `npm test`; all six tests passed.
 Live checks against the deployed site. The registration probe uses `{}` intentionally, so it only tests validation and does not create an account.
 
 ![Production API smoke tests](screenshots/06_production_api_smoke_tests.png)
+
+For all documented endpoints, see [Swagger endpoint tests](SWAGGER_ENDPOINTS.md), which includes a separate screenshot for each operation.

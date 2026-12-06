@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {openDb} from '../src/db.js';
 import {createApp} from '../src/server.js';
+import {swaggerSpec} from '../src/swagger.js';
 
 // Real HTTP integration tests against in-memory SQLite; no API keys or payments required.
 test('BizFlow core endpoints, ownership and limits',async (t)=>{
@@ -10,10 +11,24 @@ test('BizFlow core endpoints, ownership and limits',async (t)=>{
  const env={JWT_SECRET:'integration-test-secret-long-enough-xyz',CLIENT_URL:'http://localhost:5173',AI_PROVIDER:'demo',STRIPE_WEBHOOK_SECRET:'whsec_test'};
  const server=createApp({db,env});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const origin=`http://127.0.0.1:${server.address().port}`;
+ const swaggerResults=new Map();
  t.after(async()=>{await new Promise(r=>server.close(r));db.close();});
+ function documentedPath(path,method){
+   return Object.entries(swaggerSpec.paths).find(([template,operations])=>{
+     if(!operations[method.toLowerCase()])return false;
+     const pattern=template.split('/').map(part=>part.startsWith('{')&&part.endsWith('}')?'[^/]+':part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('/');
+     return new RegExp(`^${pattern}/?$`).test(path);
+   })?.[0];
+ }
  async function api(method,url,body,token,headers={}){
    const res=await fetch(origin+url,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(token?{Authorization:`Bearer ${token}`}:{}) ,...headers},body:body===undefined?undefined:JSON.stringify(body)});
-   return {status:res.status,data:await res.json()};
+   const data=await res.json();
+   const path=documentedPath(new URL(url,origin).pathname,method);
+   if(path){
+     const operation=`${method.toUpperCase()} ${path}`;
+     if(!swaggerResults.has(operation)||res.ok)swaggerResults.set(operation,{status:res.status,response:JSON.stringify(data,(key,value)=>key==='token'?'[redacted]':value)});
+   }
+   return {status:res.status,data};
  }
  let r=await api('GET','/api/health');assert.equal(r.status,200);assert.equal(r.data.database,'SQLite');
  r=await api('GET','/api/openapi.json');assert.equal(r.status,200);assert.equal(r.data.openapi,'3.0.3');assert.ok(r.data.paths['/api/projects/{id}/categories'].post);
@@ -26,6 +41,7 @@ test('BizFlow core endpoints, ownership and limits',async (t)=>{
  r=await api('GET','/api/auth/me',undefined,token);assert.equal(r.data.user.email,'test@example.com');
  r=await api('GET','/api/projects');assert.equal(r.status,401);
  r=await api('POST','/api/projects',{name:'Urban Brew',category:'Cafe',budget:500000,location_text:'Nasr City, Cairo'},token);assert.equal(r.status,200);const id=r.data.project.id;
+ r=await api('GET',`/api/projects/${id}`,undefined,token);assert.equal(r.status,200);assert.equal(r.data.project.id,id);
  r=await api('GET',`/api/projects/${id}/categories`,undefined,token);assert.equal(r.data.categories[0].name,'General');
  r=await api('POST',`/api/projects/${id}/categories`,{name:'Beverages'},token);assert.equal(r.status,200);const categoryId=r.data.category.id;
  r=await api('POST',`/api/projects/${id}/categories`,{name:'beverages'},token);assert.equal(r.status,409);
@@ -126,4 +142,14 @@ test('BizFlow core endpoints, ownership and limits',async (t)=>{
  r=await api('GET',`/api/projects/${id}/inventory-movements`,undefined,token);assert.equal(r.data.movements.length,0);
  r=await api('DELETE',`/api/categories/${categoryId}`,undefined,token);assert.equal(r.status,200);
  r=await api('DELETE',`/api/projects/${id}`,undefined,token);assert.equal(r.status,200);
+ const documented=Object.entries(swaggerSpec.paths).flatMap(([path,operations])=>Object.keys(operations).map(method=>`${method.toUpperCase()} ${path}`));
+ assert.equal(swaggerResults.size,documented.length);
+ for(const operation of documented){
+   const expectedStatus=operation==='POST /api/billing/checkout'?503:operation==='POST /api/billing/portal'?404:200;
+   assert.equal(swaggerResults.get(operation)?.status,expectedStatus,`${operation} should be exercised with its expected response`);
+ }
+ if(process.env.SWAGGER_TEST_RESULTS_FILE){
+   const {writeFileSync}=await import('node:fs');
+   writeFileSync(process.env.SWAGGER_TEST_RESULTS_FILE,JSON.stringify(documented.map(operation=>({operation,...swaggerResults.get(operation)})),null,2));
+ }
 });
