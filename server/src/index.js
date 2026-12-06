@@ -1,0 +1,11 @@
+import path from 'node:path';
+import {loadEnv} from './env.js';
+import {openDb} from './db.js';
+import {createApp} from './server.js';
+loadEnv();
+const file=path.resolve(process.env.DB_PATH||'./server/data/baseflow.sqlite');
+const db=openDb(file);
+const port=Number(process.env.PORT||5050),host=process.env.HOST||'127.0.0.1';
+if(!process.env.JWT_SECRET) console.warn('[BizFlow] No JWT_SECRET in .env; using a local development-only default. Set it before deployment.');
+const app=createApp({db,env:process.env});
+app.listen(port,host,()=>console.log(`BizFlow backend running on http://${host}:${port}\nSwagger: http://${host}:${port}/swagger\nSQLite: ${file}`));

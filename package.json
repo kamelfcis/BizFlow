@@ -1,0 +1,19 @@
+{
+  "name": "baseflow",
+  "private": true,
+  "version": "1.0.0",
+  "description": "BizFlow - AI-assisted business planning and project management graduation project",
+  "type": "module",
+  "workspaces": ["client"],
+  "scripts": {
+    "dev": "node scripts/start-dev.js",
+    "server": "node server/src/index.js",
+    "test": "node --test server/tests/*.test.js",
+    "check:imports": "node scripts/check-source.mjs",
+    "build": "npm run build --workspace client"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15"
+  },
+  "engines": {"node": ">=22.13.0"}
+}
