@@ -1,7 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {openTursoDb} from '../src/db.js';
+import {createClient} from '@libsql/client';
+import {applyTursoSchema,openDb,openTursoDb} from '../src/db.js';
 import {createApp} from '../src/server.js';
+
+test('Turso schema initialization is idempotent',async ()=>{
+ const local=openDb(':memory:');
+ const client=createClient({url:'file::memory:',authToken:'local-test-token'});
+ try{
+  const schema=local.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all();
+  await applyTursoSchema(client,schema);
+  await applyTursoSchema(client,schema);
+  const result=await client.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'");
+  assert.ok(Number(result.rows[0].n)>0);
+ }finally{
+  local.close();
+  await client.close();
+ }
+});
 
 test('Turso-compatible database serves async API reads and writes',async (t)=>{
  const db=await openTursoDb({url:'file::memory:',authToken:'local-test-token'});

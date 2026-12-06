@@ -20,6 +20,15 @@ async function getApp() {
 }
 
 export default async function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const route = url.searchParams.get('__path');
+  if (route !== null) {
+    url.searchParams.delete('__path');
+    const pathname = route.startsWith('/') ? route : `/${route}`;
+    const query = url.searchParams.toString();
+    req.url = `/api${pathname}${query ? `?${query}` : ''}`;
+  }
+
   try {
     const app = await getApp();
     app.emit('request', req, res);

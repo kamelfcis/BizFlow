@@ -211,6 +211,14 @@ function wrapTursoClient(client, allowTransactions=true) {
   return db;
 }
 
+export async function applyTursoSchema(client, schema) {
+  await client.batch(schema.map(({ sql }) => ({
+    sql: sql
+      .replace(/^CREATE TABLE(?!\s+IF NOT EXISTS)\s+/i, 'CREATE TABLE IF NOT EXISTS ')
+      .replace(/^CREATE\s+(UNIQUE\s+)?INDEX(?!\s+IF NOT EXISTS)\s+/i, (_, unique='') => `CREATE ${unique}INDEX IF NOT EXISTS `),
+  })), 'write');
+}
+
 export async function openTursoDb({ url=process.env.TURSO_DATABASE_URL, authToken=process.env.TURSO_AUTH_TOKEN }={}) {
   if (!url || !authToken) {
     throw new Error('TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be configured');
@@ -225,7 +233,7 @@ export async function openTursoDb({ url=process.env.TURSO_DATABASE_URL, authToke
     const schema = local.prepare(
       "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END"
     ).all();
-    await client.batch(schema.map(({ sql }) => ({ sql })), 'write');
+    await applyTursoSchema(client, schema);
 
     const samples = local.prepare(
       'SELECT area,category,rent_min,rent_max,source,observed_at FROM rent_samples'
