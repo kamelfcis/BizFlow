@@ -43,6 +43,7 @@ npm run dev --workspace client
 ```
 
 For a React production build: `npm run build`. For test runs: `npm test`.
+Implementation screenshots and current verification evidence are documented in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 ## Deploy to Vercel
 
