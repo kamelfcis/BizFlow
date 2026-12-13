@@ -53,6 +53,7 @@ const endpoints = [
  ['get','/api/notifications','List user notifications','Notifications'],
  ['patch','/api/notifications/{id}','Mark notification read','Notifications'],
  ['post','/api/billing/checkout','Start Stripe Premium checkout','Billing'],
+ ['post','/api/billing/confirm','Confirm completed Stripe Checkout session','Billing'],
  ['post','/api/billing/portal','Open Stripe customer billing portal','Billing'],
  ['post','/api/billing/webhook','Receive Stripe-signed webhook events','Billing'],
 ];
@@ -78,7 +79,8 @@ function schemaFor(path,method){
     '/api/projects/{id}/financial':{type:'expense',title:'Shop deposit',category:'rent',amount:30000,date:'2026-11-15'},
     '/api/financial/{id}':{amount:35000},
     '/api/projects/{id}/analyze':{},'/api/projects/{id}/customer-analytics':{},'/api/chat':{message:'How should I start my café?',projectId:1},
-    '/api/billing/checkout':{},'/api/billing/portal':{},'/api/notifications/{id}':{is_read:true}
+    '/api/billing/checkout':{},'/api/billing/confirm':{sessionId:'cs_test_...'},
+    '/api/billing/portal':{},'/api/notifications/{id}':{is_read:true}
   };
   return {required:true,content:{'application/json':{schema:{type:'object',additionalProperties:true},example:examples[path]||{}}}};
 }

@@ -139,8 +139,8 @@ The backend asks the provider for beginner-friendly business advice and structur
    ```
 
 5. Copy the printed `whsec_...` webhook secret into `STRIPE_WEBHOOK_SECRET`. Restart the backend.
-6. Register a user, visit `/pricing`, and click **Upgrade with Stripe**; complete checkout with a Stripe **test card**. The account becomes Premium **only after a verified webhook** updates it.
-7. Return to Settings and click **Refresh Subscription** if the page returns before the webhook arrives. Use **Manage Stripe Billing** to access the customer portal once a customer record exists.
+6. Register a user, visit `/pricing`, and click **Upgrade with Stripe**; complete checkout with a Stripe **test card**. On return, BizFlow verifies the Checkout Session directly with Stripe and updates the account to Premium; the signed webhook also handles subscription lifecycle updates.
+7. If confirmation is pending, keep the Stripe CLI listener running and retry from the return page. Use **Manage Stripe Billing** in Settings to access the customer portal once a customer record exists.
 
 For a public deployment, configure a permanent Stripe webhook endpoint in the Stripe Dashboard and a different production secret. **Do not mark users as premium based only on a checkout success redirect.**
 

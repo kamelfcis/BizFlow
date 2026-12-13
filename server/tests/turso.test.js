@@ -39,6 +39,7 @@ test('Turso-compatible database serves async API reads and writes',async (t)=>{
  result=await api('POST','/api/auth/register',{name:'Turso Owner',email:'turso@example.test',password:'StrongPass123!'});
  assert.equal(result.status,200);
  const token=result.data.token;
+ await db.prepare("UPDATE users SET plan='premium' WHERE email=?").run('turso@example.test');
  result=await api('POST','/api/projects',{name:'Test Shop',category:'Retail',budget:5000},token);
  assert.equal(result.status,200);
  const projectId=result.data.project.id;

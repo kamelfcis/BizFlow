@@ -46,6 +46,10 @@ async function stripePost(endpoint,params,secret){
   const response=await fetch(`https://api.stripe.com/v1/${endpoint}`,{method:'POST',headers:{Authorization:`Bearer ${secret}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params),signal:AbortSignal.timeout(15000)});
   const data=await response.json();if(!response.ok)throw bad(data.error?.message||'Stripe request failed',502);return data;
 }
+async function stripeGet(endpoint,secret){
+  const response=await fetch(`https://api.stripe.com/v1/${endpoint}`,{headers:{Authorization:`Bearer ${secret}`},signal:AbortSignal.timeout(15000)});
+  const data=await response.json();if(!response.ok)throw bad(data.error?.message||'Stripe request failed',502);return data;
+}
 export function createApp({db=openDb(),env=process.env}={}){
   const secret=env.JWT_SECRET||'LOCAL_DEV_ONLY_CHANGE_ME_MINIMUM_32_CHARACTERS';
   const clientUrl=(env.CLIENT_URL||'http://localhost:5173').replace(/\/$/,'');
@@ -55,6 +59,9 @@ export function createApp({db=openDb(),env=process.env}={}){
     const re=new RegExp('^'+pattern.replace(/:([A-Za-z]+)/g,'([^/]+)')+'/?$');
     router.push({method,re,keys,handler,auth});
   }
+  const requirePremium=(user)=>{
+    if(user.plan!=='premium')throw bad('Premium subscription required to manage projects and CRM. Upgrade to Premium first.',403);
+  };
   const owns=async (ctx,pid)=>{const p=await ownProject(db,ctx.user.id,intId(pid));if(!p)throw bad('Project not found',404);return p;};
   const notify=async (userId,msg,projectId=null)=>await (db.prepare('INSERT INTO notifications(user_id,project_id,message) VALUES(?,?,?)').run(userId,projectId,msg));
   const localeOf=(value)=>value==='ar'?'ar':'en';
@@ -85,7 +92,7 @@ export function createApp({db=openDb(),env=process.env}={}){
   }
 
   route('GET','/api/health',()=>({ok:true,app:'BizFlow',database:db.type||'SQLite',swagger:'/swagger'}),{auth:false});
-  route('GET','/api/plans',()=>({plans:[{id:'free',name:'Free',limit:2,features:['2 projects','Market analysis','Basic project management','AI assistant (when configured)']},{id:'premium',name:'Premium',limit:null,features:['Unlimited projects','All Free features','Full financial tracking','Priority for future features'],priceLabel:'Price shown securely in Stripe checkout'}]}),{auth:false});
+  route('GET','/api/plans',()=>({plans:[{id:'free',name:'Free',limit:2,features:['Create up to 2 projects','View projects and reports','Read-only CRM access','General AI assistant']},{id:'premium',name:'Premium',limit:null,features:['Unlimited project creation','Full CRM management','Tasks, financials and resources','Market and customer analysis','Priority for future features'],priceLabel:'Price shown securely in Stripe checkout'}]}),{auth:false});
   route('POST','/api/auth/register',async ({body})=>{
     const name=requiredText(body.name,'Name',100),email=requiredText(body.email,'Email',254).toLowerCase(),password=body.password;
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw bad('Valid email required');
@@ -112,7 +119,7 @@ export function createApp({db=openDb(),env=process.env}={}){
   });
   route('GET','/api/projects',async ({user})=>({projects:await (db.prepare('SELECT * FROM projects WHERE user_id=? ORDER BY created_at DESC,id DESC').all(user.id))}));
   route('POST','/api/projects',async ({user,body})=>{
-    if(user.plan==='free' && (await (db.prepare('SELECT COUNT(*) n FROM projects WHERE user_id=?').get(user.id))).n>=2) throw bad('Free plan supports up to 2 projects. Upgrade to Premium for unlimited projects.',403);
+    if(user.plan==='free' && (await (db.prepare('SELECT COUNT(*) n FROM projects WHERE user_id=?').get(user.id))).n>=2) throw bad('Free plan supports up to 2 projects. Upgrade to Premium to manage your CRM.',403);
     const name=requiredText(body.name,'Business name'),category=requiredText(body.category,'Business category');
     const budget=safeNumber(body.budget,-1);if(budget<0||budget>1e12)throw bad('Budget must be a positive number');
     const size=['small','medium','large'].includes(body.size)?body.size:'small';
@@ -346,15 +353,28 @@ export function createApp({db=openDb(),env=process.env}={}){
   route('GET','/api/notifications',async ({user})=>({notifications:await (db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100').all(user.id))}));
   route('PATCH','/api/notifications/:id',async ({user,params})=>{const r=await (db.prepare('UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?').run(intId(params.id),user.id));if(!r.changes)throw bad('Notification not found',404);return {success:true};});
   route('POST','/api/billing/checkout',async ({user})=>{
-    if(!env.STRIPE_SECRET_KEY||!env.STRIPE_PREMIUM_PRICE_ID||!env.STRIPE_WEBHOOK_SECRET)throw bad('Stripe is not configured. Add the 3 Stripe server keys to enable Premium checkout.',503);
+    if(!env.STRIPE_SECRET_KEY||!env.STRIPE_PREMIUM_PRICE_ID)throw bad('Stripe is not configured. Add the Stripe secret key and Premium Price ID to enable checkout.',503);
     if(user.plan==='premium')throw bad('You already have Premium');
     const session=await stripePost('checkout/sessions',{
-      mode:'subscription',success_url:`${clientUrl}/billing?status=return`,cancel_url:`${clientUrl}/pricing?status=cancel`,
+      mode:'subscription',success_url:`${clientUrl}/billing?status=return&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${clientUrl}/pricing?status=cancel`,
       'line_items[0][price]':env.STRIPE_PREMIUM_PRICE_ID,'line_items[0][quantity]':'1',
       client_reference_id:String(user.id),'metadata[user_id]':String(user.id),'subscription_data[metadata][user_id]':String(user.id),
       customer_email:user.email
     },env.STRIPE_SECRET_KEY);
     return {url:session.url};
+  });
+  route('POST','/api/billing/confirm',async ({user,body})=>{
+    if(!env.STRIPE_SECRET_KEY)throw bad('Stripe is not configured.',503);
+    const sessionId=requiredText(body.sessionId,'Checkout session ID',255);
+    const session=await stripeGet(`checkout/sessions/${encodeURIComponent(sessionId)}?expand%5B%5D=subscription`,env.STRIPE_SECRET_KEY);
+    if(String(session.client_reference_id||session.metadata?.user_id)!==String(user.id))throw bad('Checkout session does not belong to this account.',403);
+    if(session.status!=='complete'||session.mode!=='subscription'||!['paid','no_payment_required'].includes(session.payment_status))throw bad('Stripe has not confirmed this payment yet.',409);
+    if(!session.subscription)throw bad('Stripe has not created a subscription for this checkout yet.',409);
+    const subscription=typeof session.subscription==='object'?session.subscription:await stripeGet(`subscriptions/${encodeURIComponent(session.subscription)}`,env.STRIPE_SECRET_KEY);
+    if(!['active','trialing'].includes(subscription.status))throw bad('The Stripe subscription is not active yet.',409);
+    const result=await (db.prepare("UPDATE users SET plan='premium',stripe_customer_id=?,stripe_subscription_id=? WHERE id=?").run(session.customer||null,subscription.id,user.id));
+    if(result.changes&&user.plan!=='premium')await notify(user.id,'Premium subscription activated. Unlimited projects unlocked.');
+    return {user:publicUser(await (db.prepare('SELECT * FROM users WHERE id=?').get(user.id)))};
   });
   route('POST','/api/billing/portal',async ({user})=>{
     if(!env.STRIPE_SECRET_KEY||!user.stripe_customer_id)throw bad('No Stripe subscription found for this account',404);
@@ -403,6 +423,15 @@ export function createApp({db=openDb(),env=process.env}={}){
       }
       const raw=['POST','PATCH','PUT'].includes(req.method)?await readRaw(req):Buffer.alloc(0);
       const args=Object.fromEntries(found.keys.map((key,i)=>[key,url.pathname.match(found.re)[i+1]]));
+      const premiumFeature=/^\/api\/projects\/[^/]+\/(?:products|suppliers|categories|inventory-summary|inventory-movements|sales|operations-dashboard)(?:\/|$)/.test(url.pathname)||
+        /^\/api\/(?:products|suppliers|categories)\//.test(url.pathname);
+      if(user&&premiumFeature)requirePremium(user);
+      if(user && ['POST','PATCH','DELETE'].includes(req.method)){
+        const crmMutation=/^\/api\/projects\/[^/]+(?:\/|$)/.test(url.pathname)||
+          /^\/api\/(tasks|resources|suppliers|categories|products|financial)\//.test(url.pathname);
+        const marketAnalysis= /^\/api\/projects\/[^/]+\/(analyze|customer-analytics)$/.test(url.pathname);
+        if(crmMutation&&!marketAnalysis)requirePremium(user);
+      }
       const result=await found.handler({req,user,body:parseJson(raw),raw,query:url.searchParams,params:args});
       json(res,200,result||{success:true});
     } catch(error){

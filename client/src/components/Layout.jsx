@@ -71,6 +71,7 @@ export function Brand({ variant = 'default', collapsed = false, className = '' }
 export default function Layout() {
   const { user, logout, token } = useAuth();
   const { isRtl, t } = useLocale();
+  const visibleMenu = menu;
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -164,10 +165,10 @@ export default function Layout() {
         </div>
         <nav
           id="app-sidebar-nav"
-          className="flex flex-col gap-2 flex-1 min-h-0"
+          className="flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar"
           aria-label={t('Main navigation')}
         >
-          {menu.map(([path, Icon, label]) => (
+          {visibleMenu.map(([path, Icon, label]) => (
             <NavLink
               key={path}
               to={path}
@@ -176,7 +177,7 @@ export default function Layout() {
               aria-label={t(label)}
               className={({ isActive }) =>
                 [
-                  'relative flex items-center gap-3 rounded-lg px-3 py-3 text-[13px] font-medium border border-transparent text-[#9ebce7] hover:bg-[#0b2550] transition',
+                  'relative flex shrink-0 items-center gap-3 rounded-lg px-3 py-3 text-[13px] font-medium border border-transparent text-[#9ebce7] hover:bg-[#0b2550] transition',
                   sidebarCollapsed ? 'md:justify-center md:px-2' : '',
                   isActive ? 'nav-active' : '',
                 ].join(' ')
